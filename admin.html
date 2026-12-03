@@ -36,6 +36,7 @@ nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;border-t
 nav button{flex:1;border:0;background:none;padding:14px 0;font:inherit;font-size:15px;color:var(--mute)}nav button.on{color:var(--or);font-weight:700}
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:30;max-height:90vh;overflow:auto;background:var(--bg);border-radius:24px 24px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom,0));max-width:640px;margin:0 auto}
+.bd{display:inline-block;position:relative;top:-7px;margin-left:3px;min-width:19px;height:19px;line-height:19px;padding:0 5px;border-radius:99px;background:#ff3b30;color:#fff;font-size:11px;font-weight:700;text-align:center}
 [hidden]{display:none!important}.err{color:#b3261e;font-size:14px;min-height:1em;margin:2px 0}
 </style>
 </head>
@@ -76,7 +77,7 @@ async function init(){
 SB.auth.onAuthStateChange((_e,s)=>{user=s&&s.user||null;setTimeout(init,0)});
 
 const pending=()=>orders.filter(o=>o.status==="requested").length;
-function badge(){const n=pending();document.querySelector('#tabs [data-t="orders"]').textContent=n?"Orders ("+n+")":"Orders";document.title=(n?"("+n+") ":"")+"Barthson Admin";try{if(n){navigator.setAppBadge&&navigator.setAppBadge(n)}else{navigator.clearAppBadge&&navigator.clearAppBadge()}}catch(e){}}
+function badge(){const n=pending();document.querySelector('#tabs [data-t="orders"]').innerHTML="Orders"+(n?'<span class="bd">'+(n>99?"99+":n)+'</span>':"");document.title=(n?"("+n+") ":"")+"Barthson Admin";try{if(n){navigator.setAppBadge&&navigator.setAppBadge(n)}else{navigator.clearAppBadge&&navigator.clearAppBadge()}}catch(e){}}
 let ac=null,rt=null;
 const unlock=()=>{try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==="suspended")ac.resume()}catch(e){}};
 ["click","touchstart"].forEach(ev=>document.addEventListener(ev,unlock,{passive:true}));
