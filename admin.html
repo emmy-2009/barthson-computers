@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Barthson Admin</title>
+<meta name="theme-color" content="#e0522b">
+<link rel="manifest" href="manifest-admin.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.min.js"></script>
+<style>
+:root{--bg:#efeeea;--ink:#171717;--mute:#6a6a66;--card:#fff;--edge:#e1dfd8;--or:#e0522b;--mint:#bfeedb;box-sizing:border-box}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-top:env(safe-area-inset-top,0)}
+header{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--edge)}
+header img{width:34px;height:34px;border-radius:8px}header b{flex:1;font-size:18px}
+main{padding:14px 14px calc(96px + env(safe-area-inset-bottom,0));max-width:640px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--edge);border-radius:18px;padding:14px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+small,.muted{color:var(--mute)}
+h2{margin:0 0 10px;font-size:20px}
+.btn{display:block;width:100%;border:0;border-radius:14px;padding:13px;font:inherit;font-weight:600;background:var(--or);color:#fff;margin-top:8px;cursor:pointer}
+.btn.alt{background:var(--ink)}.btn.ghost{background:none;color:var(--ink);border:1px solid var(--edge)}.btn.red{background:none;color:#b3261e;border:1px solid #e8c4c0}
+button.ghost{background:none;border:1px solid var(--edge);border-radius:10px;padding:6px 12px;font-size:18px;color:var(--ink)}
+.fi{display:block;width:100%;padding:12px 14px;border:1px solid var(--edge);border-radius:12px;font:inherit;font-size:16px;background:#fff;color:var(--ink);margin:6px 0 8px}
+label{font-size:13px;color:var(--mute)}.chk{display:flex;align-items:center;gap:8px;font-size:16px;color:var(--ink);margin:6px 0}
+.st{display:inline-block;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600;background:#eee}
+.st.requested{background:#ffe3d6;color:#9a3412}.st.confirmed{background:#dbeafe;color:#1e40af}.st.paid{background:var(--mint);color:#0d3d28}.st.delivered{background:#d1fae5;color:#065f46}.st.cancelled{background:#eee;color:#555}
+.chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:10px}
+.chips button{flex:none;border:1px solid var(--edge);background:#fff;border-radius:99px;padding:8px 16px;font:inherit;font-size:14px}
+.chips button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+ul{margin:6px 0;padding-left:18px}
+.prow{display:flex;gap:12px;align-items:center;cursor:pointer}.prow img{width:64px;height:64px;border-radius:12px;object-fit:cover;background:#ddd}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;border-top:1px solid var(--edge);padding-bottom:env(safe-area-inset-bottom,0)}
+nav button{flex:1;border:0;background:none;padding:14px 0;font:inherit;font-size:15px;color:var(--mute)}nav button.on{color:var(--or);font-weight:700}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:30;max-height:90vh;overflow:auto;background:var(--bg);border-radius:24px 24px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom,0));max-width:640px;margin:0 auto}
+[hidden]{display:none!important}.err{color:#b3261e;font-size:14px;min-height:1em;margin:2px 0}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><b>Barthson Admin</b><button class="ghost" id="rf" aria-label="Refresh">↻</button></header>
+<main id="main"><p class="muted">Loading…</p></main>
+<nav id="tabs" hidden><button data-t="orders" class="on">Orders</button><button data-t="products">Products</button><button data-t="settings">Settings</button></nav>
+<div class="scrim" id="sc" hidden></div>
+<aside class="sheet" id="sheet" hidden></aside>
+<script>
+const SB=supabase.createClient("https://jwsmcffvylzsudgqqjda.supabase.co","sb_publishable_Wf_gGIO8l4u1yBsmqz8p7g_PG3bhMd2");
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const N=n=>"₦"+Number(n||0).toLocaleString("en-NG");
+const CATS=["Computers","Books","Stationery","Accessories","Textbooks","Christian literature"];
+const NOIMG="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Crect width='10' height='10' fill='%23ddd'/%3E%3C/svg%3E";
+let user=null,uid=null,tab="orders",ofilter="active",orders=[],prof={},products=[],settings={},editing=null;
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+const waNum=p=>{let d=String(p||"").replace(/\D/g,"");if(d.startsWith("0"))d="234"+d.slice(1);return d};
+const openWA=(p,m)=>window.open("https://wa.me/"+waNum(p)+"?text="+encodeURIComponent(m),"_blank");
+
+function showLogin(msg){$("tabs").hidden=true;$("main").innerHTML=`<div class="card"><h2>Admin sign in</h2><form id="lf"><input class="fi" name="email" type="email" placeholder="Email" autocomplete="email" required><input class="fi" name="password" type="password" placeholder="Password" autocomplete="current-password" required><p class="err" id="le">${esc(msg)}</p><button class="btn" type="submit">Sign in</button></form></div>`}
+async function loadAll(){
+  const [o,p,pr,s]=await Promise.all([
+    SB.from("orders").select("*,order_items(product_name,quantity,line_total)").order("created_at",{ascending:false}),
+    SB.from("profiles").select("id,full_name,phone,address"),
+    SB.from("products").select("*").order("id"),
+    SB.from("settings").select("*")]);
+  orders=o.data||[];prof={};(p.data||[]).forEach(x=>prof[x.id]=x);products=pr.data||[];settings={};(s.data||[]).forEach(x=>settings[x.key]=x.value);
+}
+async function init(){
+  if(!user){uid=null;showLogin("");return}
+  if(uid===user.id)return;
+  const {data:me}=await SB.from("profiles").select("role").eq("id",user.id).single();
+  if(!me||me.role!=="admin"){$("tabs").hidden=true;$("main").innerHTML=`<div class="card"><h2>Not an admin account</h2><p class="muted">This account cannot use the admin app.</p><button class="btn ghost" id="so">Sign out</button></div>`;return}
+  uid=user.id;await loadAll();render();
+}
+SB.auth.onAuthStateChange((_e,s)=>{user=s&&s.user||null;setTimeout(init,0)});
+
+function render(){
+  $("tabs").hidden=false;
+  document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===tab));
+  $("main").innerHTML=tab==="orders"?vOrders():tab==="products"?vProducts():vSettings();
+}
+function vOrders(){
+  const F=[["active","Active"],["delivered","Delivered"],["cancelled","Cancelled"],["all","All"]];
+  const list=orders.filter(o=>ofilter==="all"||(ofilter==="active"?["requested","confirmed","paid"].includes(o.status):o.status===ofilter));
+  const sum=list.filter(o=>["paid","delivered"].includes(o.status)).reduce((a,o)=>a+Number(o.total)+Number(o.delivery_fee||0),0);
+  return `<div class="chips">${F.map(f=>`<button data-f="${f[0]}" class="${ofilter===f[0]?"on":""}">${f[1]}</button>`).join("")}</div><p class="muted">${list.length} order${list.length==1?"":"s"} · paid or delivered value: <b>${N(sum)}</b></p>`+
+  (list.length?list.map(oCard).join(""):`<div class="card muted">No orders here.</div>`);
+}
+function oCard(o){
+  const c=prof[o.user_id]||{},fee=Number(o.delivery_fee||0),open=["requested","confirmed"].includes(o.status);
+  const acts={requested:`<button class="btn" data-act="invoice" data-id="${o.id}">Send invoice on WhatsApp</button>`,
+   confirmed:`<button class="btn alt" data-act="paid" data-id="${o.id}">Mark as paid</button><button class="btn ghost" data-act="invoice" data-id="${o.id}">Resend invoice</button>`,
+   paid:`<button class="btn" data-act="receipt" data-id="${o.id}">Send receipt on WhatsApp</button><button class="btn alt" data-act="delivered" data-id="${o.id}">Mark as delivered</button>`}[o.status]||"";
+  return `<div class="card"><div class="row"><b>BC-${o.id}</b><span class="st ${o.status}">${cap(o.status)}</span></div>
+  <small>${new Date(o.created_at).toLocaleString("en-NG",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"})}</small>
+  <p><b>${esc(c.full_name||"Customer")}</b><br><a href="tel:${esc(c.phone)}">${esc(c.phone||"")}</a><br>${esc(o.delivery_address||c.address||"")}</p>
+  <ul>${o.order_items.map(i=>`<li>${esc(i.product_name)}: ${N(i.line_total)}</li>`).join("")}</ul>
+  <div class="row"><span>Items</span><span>${N(o.total)}</span></div>
+  ${open?`<label>Delivery fee (₦)</label><input class="fi" id="df-${o.id}" type="number" inputmode="numeric" min="0" value="${fee||""}" placeholder="0">`:`<div class="row"><span>Delivery</span><span>${N(fee)}</span></div>`}
+  <div class="row"><b>Total</b><b>${N(Number(o.total)+fee)}</b></div>${acts}
+  ${open||o.status==="paid"?`<button class="btn red" data-act="cancel" data-id="${o.id}">Cancel order</button>`:""}</div>`;
+}
+function vProducts(){
+  return `<button class="btn" id="addp">+ Add product</button><br>`+products.map(p=>`<div class="card prow" data-edit="${p.id}"><img src="${esc(p.image_url||NOIMG)}" alt=""><div><b>${esc(p.name)}</b><br><small>${N(p.unit_price)} each${p.pack_size?" · "+N(p.pack_price)+" per "+esc(p.pack_label||"pack"):""}</small><br><span class="st ${p.active?"paid":"cancelled"}">${p.active?"Showing":"Hidden"}</span></div></div>`).join("");
+}
+function vSettings(){
+  return `<div class="card"><h2>Payment details</h2><p class="muted">Added to every invoice. Include bank name, account number and account name.</p><form id="sf"><textarea class="fi" name="pd" rows="4" placeholder="Bank:&#10;Account number:&#10;Account name:">${esc(settings.payment_details)}</textarea><p class="err" id="se"></p><button class="btn" type="submit">Save</button></form></div><div class="card"><b>Install this app</b><p class="muted">In Chrome tap the ⋮ menu, then Add to Home screen.</p></div><button class="btn ghost" id="so">Sign out</button>`;
+}
+function openSheet(p){
+  editing=p;
+  $("sheet").innerHTML=`<h2>${p?"Edit product":"Add product"}</h2><form id="pf2"><input class="fi" name="name" placeholder="Product name" value="${esc(p&&p.name)}" required>
+  <select class="fi" name="category">${CATS.map(c=>`<option${p&&p.category===c?" selected":""}>${c}</option>`).join("")}</select>
+  <textarea class="fi" name="description" rows="3" placeholder="Description">${esc(p&&p.description)}</textarea>
+  <label>Unit name (for example pencil, book)</label><input class="fi" name="unit_label" value="${esc(p?p.unit_label:"piece")}">
+  <label>Price per unit (₦)</label><input class="fi" name="unit_price" type="number" inputmode="decimal" min="0" step="any" value="${p?p.unit_price:""}" required>
+  <label>Pack size (optional, for example 12)</label><input class="fi" name="pack_size" type="number" inputmode="numeric" min="2" value="${p&&p.pack_size||""}">
+  <label>Pack name (for example dozen)</label><input class="fi" name="pack_label" value="${esc(p&&p.pack_label)}">
+  <label>Pack price (₦)</label><input class="fi" name="pack_price" type="number" inputmode="decimal" min="0" step="any" value="${p&&p.pack_price||""}">
+  <label>Photo</label><input class="fi" id="pf" type="file" accept="image/*">
+  <label class="chk"><input type="checkbox" name="active"${!p||p.active?" checked":""}> Show in shop</label>
+  <p class="err" id="pe"></p><button class="btn" type="submit">Save product</button><button class="btn ghost" type="button" id="cx">Cancel</button></form>`;
+  $("sheet").hidden=$("sc").hidden=false;
+}
+const closeSheet=()=>{$("sheet").hidden=$("sc").hidden=true};
+function shrink(file){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const k=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);c.toBlob(b=>b?res(b):rej(new Error("Could not resize the photo")),"image/jpeg",.82)};im.onerror=()=>rej(new Error("Could not read the photo"));im.src=URL.createObjectURL(file)})}
+
+const invMsg=(o,c,fee)=>`Hello ${c.full_name||""}, this is Barthson Computers.\nYour order BC-${o.id}:\n`+o.order_items.map(i=>"- "+i.product_name+": "+N(i.line_total)).join("\n")+`\nItems: ${N(o.total)}\nDelivery: ${fee?N(fee):"to be confirmed"}\nTotal: ${N(Number(o.total)+fee)}\n\nPay to:\n${settings.payment_details||"(payment details)"}\n\nPlease send your payment receipt here. Thank you!`;
+const rcMsg=(o,c)=>`Hello ${c.full_name||""}, we have received your payment of ${N(Number(o.total)+Number(o.delivery_fee||0))} for order BC-${o.id}. Thank you for shopping at Barthson Computers! Your order is being prepared for delivery.`;
+async function setStatus(id,status,extra){
+  const {error}=await SB.from("orders").update(Object.assign({status},extra||{})).eq("id",id);
+  if(error){alert("Could not update: "+error.message);return}
+  await loadAll();render();
+}
+
+document.addEventListener("click",async e=>{
+  const t=e.target;
+  const tb=t.closest("[data-t]");if(tb){tab=tb.dataset.t;render();window.scrollTo(0,0);return}
+  const fb=t.closest("[data-f]");if(fb){ofilter=fb.dataset.f;render();return}
+  const ed=t.closest("[data-edit]");if(ed){openSheet(products.find(p=>p.id==ed.dataset.edit));return}
+  if(t.closest("#addp")){openSheet(null);return}
+  if(t.closest("#cx")||t.id==="sc"){closeSheet();return}
+  if(t.closest("#so")){await SB.auth.signOut();return}
+  if(t.closest("#rf")){if(uid){await loadAll();render()}return}
+  const b=t.closest("[data-act]");
+  if(b){
+    const id=+b.dataset.id,o=orders.find(x=>x.id===id),c=prof[o.user_id]||{},a=b.dataset.act;
+    const el=$("df-"+id),fee=el?(parseFloat(el.value)||0):Number(o.delivery_fee||0);
+    if(a==="invoice"){openWA(c.phone,invMsg(o,c,fee));setStatus(id,"confirmed",{delivery_fee:fee})}
+    else if(a==="paid")setStatus(id,"paid",{delivery_fee:fee});
+    else if(a==="receipt")openWA(c.phone,rcMsg(o,c));
+    else if(a==="delivered")setStatus(id,"delivered");
+    else if(a==="cancel"&&confirm("Cancel order BC-"+id+"?"))setStatus(id,"cancelled");
+  }
+});
+document.addEventListener("submit",async e=>{
+  e.preventDefault();const f=new FormData(e.target),btn=e.target.querySelector("button[type=submit]"),id=e.target.id;
+  if(id==="lf"){
+    btn.disabled=true;const r=await SB.auth.signInWithPassword({email:f.get("email").trim(),password:f.get("password")});btn.disabled=false;
+    if(r.error)$("le").textContent=r.error.message;return;
+  }
+  if(id==="sf"){
+    btn.disabled=true;const r=await SB.from("settings").upsert({key:"payment_details",value:f.get("pd").trim()});btn.disabled=false;
+    if(r.error){$("se").textContent=r.error.message;return}
+    settings.payment_details=f.get("pd").trim();$("se").style.color="#065f46";$("se").textContent="Saved.";return;
+  }
+  if(id==="pf2"){
+    const pe=$("pe");pe.textContent="";
+    const ps=f.get("pack_size")?+f.get("pack_size"):null,pp=f.get("pack_price")?+f.get("pack_price"):null;
+    if((ps&&!pp)||(!ps&&pp)){pe.textContent="Fill in both pack size and pack price, or leave both empty.";return}
+    btn.disabled=true;btn.textContent="Saving…";
+    try{
+      let img=editing&&editing.image_url||null;const file=$("pf").files[0];
+      if(file){
+        const blob=await shrink(file),path=Date.now()+".jpg";
+        const up=await SB.storage.from("product-images").upload(path,blob,{contentType:"image/jpeg"});
+        if(up.error)throw up.error;
+        img=SB.storage.from("product-images").getPublicUrl(path).data.publicUrl;
+      }
+      const row={name:f.get("name").trim(),category:f.get("category"),description:f.get("description").trim(),unit_label:f.get("unit_label").trim()||"piece",unit_price:+f.get("unit_price"),pack_size:ps,pack_label:ps?(f.get("pack_label").trim()||"pack"):null,pack_price:pp,active:f.get("active")==="on",image_url:img};
+      const r=editing?await SB.from("products").update(row).eq("id",editing.id):await SB.from("products").insert(row);
+      if(r.error)throw r.error;
+      closeSheet();await loadAll();render();
+    }catch(err){pe.textContent=err.message||String(err);btn.disabled=false;btn.textContent="Save product"}
+  }
+});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
