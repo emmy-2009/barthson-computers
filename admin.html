@@ -67,18 +67,33 @@ async function loadAll(){
   orders=o.data||[];prof={};(p.data||[]).forEach(x=>prof[x.id]=x);products=pr.data||[];settings={};(s.data||[]).forEach(x=>settings[x.key]=x.value);
 }
 async function init(){
-  if(!user){uid=null;showLogin("");return}
+  if(!user){uid=null;if(rt){SB.removeChannel(rt);rt=null}showLogin("");return}
   if(uid===user.id)return;
   const {data:me}=await SB.from("profiles").select("role").eq("id",user.id).single();
   if(!me||me.role!=="admin"){$("tabs").hidden=true;$("main").innerHTML=`<div class="card"><h2>Not an admin account</h2><p class="muted">This account cannot use the admin app.</p><button class="btn ghost" id="so">Sign out</button></div>`;return}
-  uid=user.id;await loadAll();render();
+  uid=user.id;await loadAll();render();listen();
 }
 SB.auth.onAuthStateChange((_e,s)=>{user=s&&s.user||null;setTimeout(init,0)});
 
+const pending=()=>orders.filter(o=>o.status==="requested").length;
+function badge(){const n=pending();document.querySelector('#tabs [data-t="orders"]').textContent=n?"Orders ("+n+")":"Orders";document.title=(n?"("+n+") ":"")+"Barthson Admin";try{if(n){navigator.setAppBadge&&navigator.setAppBadge(n)}else{navigator.clearAppBadge&&navigator.clearAppBadge()}}catch(e){}}
+let ac=null,rt=null;
+const unlock=()=>{try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==="suspended")ac.resume()}catch(e){}};
+["click","touchstart"].forEach(ev=>document.addEventListener(ev,unlock,{passive:true}));
+function alertSound(){
+  try{if(navigator.vibrate)navigator.vibrate([300,150,300,150,500])}catch(e){}
+  if(!ac)return;
+  [0,.35,.7].forEach((t,i)=>{const o=ac.createOscillator(),g=ac.createGain(),s=ac.currentTime+t;o.type="sine";o.frequency.value=[880,988,1175][i];g.gain.setValueAtTime(.0001,s);g.gain.exponentialRampToValueAtTime(.45,s+.03);g.gain.exponentialRampToValueAtTime(.0001,s+.3);o.connect(g);g.connect(ac.destination);o.start(s);o.stop(s+.32)});
+}
+function listen(){
+  if(rt)return;
+  rt=SB.channel("orders-live").on("postgres_changes",{event:"INSERT",schema:"public",table:"orders"},async()=>{await loadAll();render();alertSound()}).subscribe();
+}
 function render(){
   $("tabs").hidden=false;
   document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===tab));
   $("main").innerHTML=tab==="orders"?vOrders():tab==="products"?vProducts():vSettings();
+  badge();
 }
 function vOrders(){
   const F=[["active","Active"],["delivered","Delivered"],["cancelled","Cancelled"],["all","All"]];
@@ -105,7 +120,7 @@ function vProducts(){
   return `<button class="btn" id="addp">+ Add product</button><br>`+products.map(p=>`<div class="card prow" data-edit="${p.id}"><img src="${esc(p.image_url||NOIMG)}" alt=""><div><b>${esc(p.name)}</b><br><small>${N(p.unit_price)} each${p.pack_size?" · "+N(p.pack_price)+" per "+esc(p.pack_label||"pack"):""}</small><br><span class="st ${p.active?"paid":"cancelled"}">${p.active?"Showing":"Hidden"}</span></div></div>`).join("");
 }
 function vSettings(){
-  return `<div class="card"><h2>Payment details</h2><p class="muted">Added to every invoice. Include bank name, account number and account name.</p><form id="sf"><textarea class="fi" name="pd" rows="4" placeholder="Bank:&#10;Account number:&#10;Account name:">${esc(settings.payment_details)}</textarea><p class="err" id="se"></p><button class="btn" type="submit">Save</button></form></div><div class="card"><b>Install this app</b><p class="muted">In Chrome tap the ⋮ menu, then Add to Home screen.</p></div><button class="btn ghost" id="so">Sign out</button>`;
+  return `<div class="card"><h2>Payment details</h2><p class="muted">Added to every invoice. Include bank name, account number and account name.</p><form id="sf"><textarea class="fi" name="pd" rows="4" placeholder="Bank:&#10;Account number:&#10;Account name:">${esc(settings.payment_details)}</textarea><p class="err" id="se"></p><button class="btn" type="submit">Save</button></form></div><div class="card"><b>New order alert</b><p class="muted">Keep the app open to hear a sound and feel a vibration when a new order arrives. Tap the button to test it.</p><button class="btn alt" id="ta" type="button">Test alert sound</button></div><div class="card"><b>Install this app</b><p class="muted">In Chrome tap the ⋮ menu, then Add to Home screen.</p></div><button class="btn ghost" id="so">Sign out</button>`;
 }
 function openSheet(p){
   editing=p;
@@ -140,6 +155,7 @@ document.addEventListener("click",async e=>{
   const ed=t.closest("[data-edit]");if(ed){openSheet(products.find(p=>p.id==ed.dataset.edit));return}
   if(t.closest("#addp")){openSheet(null);return}
   if(t.closest("#cx")||t.id==="sc"){closeSheet();return}
+  if(t.closest("#ta")){unlock();alertSound();return}
   if(t.closest("#so")){await SB.auth.signOut();return}
   if(t.closest("#rf")){if(uid){await loadAll();render()}return}
   const b=t.closest("[data-act]");
@@ -184,6 +200,7 @@ document.addEventListener("submit",async e=>{
     }catch(err){pe.textContent=err.message||String(err);btn.disabled=false;btn.textContent="Save product"}
   }
 });
+document.addEventListener("visibilitychange",async()=>{if(document.hidden||!uid)return;const b=pending();await loadAll();render();if(pending()>b)alertSound()});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>
